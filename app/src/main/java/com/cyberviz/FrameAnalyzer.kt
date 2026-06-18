@@ -1,6 +1,7 @@
 package com.cyberviz
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import java.nio.ByteBuffer
@@ -8,6 +9,10 @@ import java.nio.ByteBuffer
 /**
  * FrameAnalyzer — reçoit chaque frame RGBA de CameraX,
  * applique le mode actif via ImageProcessor, envoie le bitmap résultant à l'overlay.
+ *
+ * Compense également la rotation native du capteur (image.imageInfo.rotationDegrees)
+ * avant l'envoi à l'overlay, puisque l'app n'utilise pas de PreviewView standard
+ * (qui ferait normalement cette correction automatiquement).
  */
 class FrameAnalyzer(private val overlay: CyberVizOverlayView) : ImageAnalysis.Analyzer {
 
@@ -58,9 +63,19 @@ class FrameAnalyzer(private val overlay: CyberVizOverlayView) : ImageAnalysis.An
 
         bitmap.setPixels(dst, 0, w, 0, 0, w, h)
 
+        // Compensation de la rotation native du capteur (typiquement 90° en
+        // mode portrait avec la caméra arrière) avant affichage.
+        val rotation = image.imageInfo.rotationDegrees
+        val finalBitmap = if (rotation != 0) {
+            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+            Bitmap.createBitmap(bitmap, 0, 0, w, h, matrix, true)
+        } else {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        }
+
         // Envoi au thread UI
         overlay.post {
-            overlay.updateBitmap(bitmap.copy(Bitmap.Config.ARGB_8888, false))
+            overlay.updateBitmap(finalBitmap)
         }
 
         image.close()
